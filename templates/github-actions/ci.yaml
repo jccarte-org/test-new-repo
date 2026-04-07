@@ -1,0 +1,60 @@
+name: Service PR Pipeline
+# on:
+#   pull_request:
+#     types:
+#       - opened
+#       - synchronize
+#       - reopened
+#     paths-ignore:
+#       - ".github/**"
+#       - "README.md"
+#       - "CODEOWNERS"
+#     branches:
+#       - "*"
+permissions:
+  contents: write
+  id-token: write
+  pull-requests: write
+
+jobs:
+  diff-iaas-infra:
+    name: Diff IaaS infra changes
+    strategy:
+      matrix:
+        environment: ["staging", "production"]
+    uses: calendly/gh-action-iaas-diff/.github/workflows/iaas_diff.yaml@v1.4.0
+    with:
+      environment: ${{ matrix.environment }}
+      multisource-iaas: true
+      service-name: << env.Getenv "REPO_NAME" >>
+    secrets: inherit
+  lint-and-test-code:
+    name: Run tests and linter
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - name: Lint
+        run: |
+          echo "Running Linter"
+        shell: bash
+      - name: Run tests with pytest
+        run: |
+          echo "Running Tests"
+        shell: bash
+  build-and-push-container:
+    name: Push new platform-pubsub-test container to GAR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Run build and push
+        id: docker-build
+        uses: calendly/gh-action-docker-build-push@d749f9c6441280fff53719a89fe57e7e93a8eb2b
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          docker-file: docker/Dockerfile
+          docker-context: .

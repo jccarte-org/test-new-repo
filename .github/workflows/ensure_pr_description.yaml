@@ -1,0 +1,24 @@
+name: Ensure non-empty PR description
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+  issue_comment:
+    types: ["edited"]
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  ensure_pr_description:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check PR description
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const prBody = context.payload.pull_request.body;
+            if (!prBody || prBody.trim().length === 0) {
+              throw new Error("Pull request description cannot be empty. Please provide a detailed description of your changes.");
+            } else {
+              console.log("Pull request description is valid.");
+            }

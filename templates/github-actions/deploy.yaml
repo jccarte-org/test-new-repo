@@ -1,0 +1,46 @@
+name: Service Deployment Pipeline
+# on:
+#   push:
+#     paths-ignore:
+#       - ".github/**"
+#       - "README.md"
+#       - "CODEOWNERS"
+#     branches:
+#       - "main"
+#       - "master"
+jobs:
+  build-and-push-container:
+    name: Push new platform-pubsub-test container to GAR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    outputs:
+      image-name: ${{ steps.docker-build.outputs.image-name }}
+      new-release: ${{ steps.docker-build.outputs.new-release }}
+    steps:
+      - name: Run build and push
+        id: docker-build
+        uses: calendly/gh-action-docker-build-push@5de487c316ac469b3a2599fac40ea26a40f52b13
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  deploy-staging:
+    name: Deploy latest code on merged PR to staging
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    needs:
+      - build-and-push-container
+    steps:
+      - name: Deploy to staging
+        uses: calendly/promotion-bot@v4.0.0
+        with:
+          event-type: image
+          service-name: << .Env.REPO_NAME >>
+          image: ${{ needs.build-and-push-container.outputs.image-name }}
+          revision: ${{ github.sha }}
+          bot-app-id: ${{ vars.PROMOTION_BOT_APP_ID }}
+          bot-app-private-key: ${{ secrets.PROMOTION_BOT_APP_PRIVATE_KEY }}
+          environment-toggles: staging=true

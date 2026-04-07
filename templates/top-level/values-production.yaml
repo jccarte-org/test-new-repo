@@ -1,0 +1,7 @@
+ENV: production
+applications:
+  main:
+    autoscaling:
+      minReplicas: 2
+      maxReplicas: 20
+workloadIdentityServiceAccountEmail: << .Env.REPO_NAME >>@production-287919.iam.gserviceaccount.com

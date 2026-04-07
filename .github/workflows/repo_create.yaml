@@ -1,0 +1,131 @@
+name: Create GitHub Repository
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo_name:
+        description: "Name of the repository to create"
+        required: true
+        type: string
+      reapply:
+        description: "Reapply the branch protection rules"
+        required: false
+        default: false
+        type: boolean
+      description:
+        description: "Repository description"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  create-and-configure-repo:
+    name: Create Repository
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Generate a token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ vars.CALPAL_APP_ID }}
+          private-key: ${{ secrets.CALPAL_APP_SECRET }}
+          owner: jccarte-org
+
+      - name: Check if repository exists
+        id: check-repo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          if gh repo view jccarte-org/${{ inputs.repo_name }} > /dev/null 2>&1; then
+            echo "Repository already exists"
+            if [ "${{ inputs.reapply }}" = "true" ]; then
+              echo "Reapplying branch protection rules"
+            else
+              echo "Repository already exists, skipping branch protection rules"
+              echo "repository_exists=true" >> $GITHUB_OUTPUT
+              exit 1 # Exit with error to stop the workflow
+            fi
+          else
+            echo "Repository does not exist"
+            echo "repository_exists=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create GitHub Repository
+        if: steps.check-repo.outputs.repository_exists == 'false'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          gh repo create --public jccarte-org/${{ inputs.repo_name }}
+          echo "### Repository created :rocket:" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Name:** ${{ inputs.repo_name }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Visibility:** ${{ inputs.visibility }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create or update branch protection ruleset
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          RULESET_NAME="default-branch-protection"
+          REPO="jccarte-org/${{ inputs.repo_name }}"
+
+          RULESET_PAYLOAD='{
+            "name": "'"$RULESET_NAME"'",
+            "target": "branch",
+            "enforcement": "active",
+            "bypass_actors": [],
+            "conditions": {
+              "ref_name": {
+                "include": [
+                  "refs/heads/main",
+                  "refs/heads/master"
+                ],
+                "exclude": []
+              }
+            },
+            "rules": [
+              {
+                "type": "non_fast_forward"
+              },
+              {
+                "type": "pull_request",
+                "parameters": {
+                    "required_approving_review_count": 1,
+                    "dismiss_stale_reviews_on_push": true,
+                    "require_code_owner_review": true,
+                    "require_last_push_approval": true,
+                    "required_review_thread_resolution": true,
+                    "allowed_merge_methods": [
+                    "merge"
+                    ]
+                }
+              }
+            ]
+          }'
+
+          # Check if a ruleset with this name already exists
+          RULESET_ID=$(gh api \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "/repos/${REPO}/rulesets" \
+            --jq ".[] | select(.name == \"${RULESET_NAME}\") | .id")
+
+          if [ -n "$RULESET_ID" ]; then
+            echo "Ruleset '${RULESET_NAME}' already exists (ID: ${RULESET_ID}). Updating..."
+            gh api \
+              --method PUT \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "/repos/${REPO}/rulesets/${RULESET_ID}" \
+              --input - <<< "$RULESET_PAYLOAD"
+            echo "### Ruleset updated :arrows_counterclockwise:" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Creating ruleset '${RULESET_NAME}'..."
+            gh api \
+              --method POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "/repos/${REPO}/rulesets" \
+              --input - <<< "$RULESET_PAYLOAD"
+            echo "### Ruleset created :shield:" >> "$GITHUB_STEP_SUMMARY"
+          fi

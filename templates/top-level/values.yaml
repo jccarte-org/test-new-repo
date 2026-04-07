@@ -1,0 +1,45 @@
+# Full configuration of helm values can be found: https://github.com/calendly/charts/tree/master/charts/calendly-service
+buildkite:
+  enabled: false
+vault:
+  inject: true
+  role: << .Env.REPO_NAME >>
+  secretName: secret/apps/<< .Env.REPO_NAME >>
+  useTLS: true
+workloadIdentityServiceAccountEmail: << .Env.REPO_NAME >>@staging-287520.iam.gserviceaccount.com
+applications:
+  main:
+    # Optional release script configuration for migrations, etc.
+    # Documentation found: https://github.com/calendly/charts/tree/master/charts/calendly-service#deploy-time-hooks
+    # hooks:
+    #   release:
+    #     name: release-script
+    #     args:
+    #       - bin/release
+    # Autoscaling policy defined further here: https://github.com/calendly/charts/tree/master/charts/calendly-service#autoscaling
+    autoscaling:
+      minReplicas: 2
+      maxReplicas: 5
+    # Ensure this port matches the port in your application
+    exposedPorts:
+      - 3000
+    # Ensure healthcheck configuration here matches what is defined in your application
+    healthCheck:
+      path: /health
+      delaySeconds: 30
+    # loadbalancer:
+    #   ingressAnnotations:
+    #     kubernetes.io/ingress.class: "nginx"
+    #     nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    #   hosts:
+    #     - host: ${APPLICATION_HOST}
+    #       paths:
+    #         - /
+reviewApp:
+  harbinger: false
+  services:
+    db: {}
+  applications:
+    main:
+      replicaCount: 1
+      autoscalingDisabled: true

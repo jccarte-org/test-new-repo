@@ -1,0 +1,78 @@
+name: Initialize Repository
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  id-token: write
+  pull-requests: write
+  issues: write
+  actions: write
+
+jobs:
+  check-init-status:
+    if: >-
+      ${{ !github.event.repository.is_template }}
+    runs-on: ubuntu-latest
+    outputs:
+      is_initialized: ${{ steps.check_init.outputs.is_initialized }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Check if repository is initialized
+        id: check_init
+        shell: bash
+        run: |
+          if [ -f "infra-values.yaml" ]; then
+            echo "Repository is already initialized."
+            echo "is_initialized=true" >> $GITHUB_OUTPUT
+          else
+            echo "Repository is not initialized."
+            echo "is_initialized=false" >> $GITHUB_OUTPUT
+          fi
+  interpolate-files:
+    if: >-
+      ${{ github.event.repository.is_template || (needs.check-init-status.outputs.is_initialized == 'false') }}
+    needs: check-init-status
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set Infrastructure Config
+        id: infra-config
+        run: |
+          echo "repo_name=${GITHUB_REPOSITORY#$GITHUB_REPOSITORY_OWNER/}" >> $GITHUB_OUTPUT
+      - name: Install gomplate
+        shell: bash
+        run: |
+          wget -q https://github.com/hairyhenderson/gomplate/releases/download/v5.0.0/gomplate_linux-amd64
+          chmod +x gomplate_linux-amd64
+          sudo mv gomplate_linux-amd64 /usr/local/bin/gomplate
+      - name: Interpolate files
+        shell: bash
+        env:
+          GOMPLATE_LEFT_DELIM: "<<"
+          GOMPLATE_RIGHT_DELIM: ">>"
+          REPO_NAME: "${{ steps.infra-config.outputs.repo_name }}"
+        run: |
+          echo "Interpolating github actions"
+          gomplate --input-dir ./templates/github-actions --output-dir ./.github/workflows/
+          echo "Interpolating top level files"
+          gomplate --input-dir ./templates/top-level --output-dir ./
+          ls -lah
+          cat infra-values.yaml
+      - name: Commit changes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: |
+          git config --global user.email "platform@calendly.com"
+          git config --global user.name "Compute Platform"
+          git status .
+          git add .
+          git rm -rf templates
+          git rm .github/workflows/template_repo_init.yaml
+          git commit -m "Bootstrap repository with interpolated files"
+          git push origin main
